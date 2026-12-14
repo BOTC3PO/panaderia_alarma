@@ -15,11 +15,15 @@ Adafruit_PN532 nfc(PIN_IRQ, PIN_RESET);
 LiquidCrystal_I2C *lcd = nullptr;
 SevSeg disp;
 
-// Tarjetas conocidas: cada una recibe un numero de pedido (1, 2, 3...)
-const byte MAX_TAGS = 10;
-byte tags[MAX_TAGS][7];
-byte largos[MAX_TAGS];
-byte cantidad = 0;
+// Tarjetas conocidas: cada una tiene su numero de pedido fijo.
+// Para agregar una, acercala y copia el UID que aparece en el Monitor Serie.
+const byte TOTAL_TAGS = 4;
+const byte UIDS[TOTAL_TAGS][4] = {
+  {0xF3, 0xDF, 0x7B, 0x2A},   // pedido 1
+  {0xC3, 0x09, 0xC6, 0x0C},   // pedido 2
+  {0x00, 0x00, 0x00, 0x00},   // pedido 3 (completar)
+  {0x00, 0x00, 0x00, 0x00}    // pedido 4 (completar)
+};
 
 unsigned long proximaLectura = 0;
 
@@ -49,14 +53,20 @@ void mostrarEspera() {
 
 // ---------- Pedidos ----------
 int numeroDePedido(byte *uid, byte largo) {
-  for (byte i = 0; i < cantidad; i++) {
-    if (largos[i] == largo && memcmp(tags[i], uid, largo) == 0) return i + 1;
+  if (largo != 4) return 0;
+  for (byte i = 0; i < TOTAL_TAGS; i++) {
+    if (memcmp(UIDS[i], uid, 4) == 0) return i + 1;
   }
-  if (cantidad >= MAX_TAGS) return 0;
-  memcpy(tags[cantidad], uid, largo);
-  largos[cantidad] = largo;
-  cantidad++;
-  return cantidad;
+  return 0;   // tarjeta desconocida
+}
+
+void avisarDesconocida() {
+  lcd->clear();
+  lcd->setCursor(0, 0);
+  lcd->print("Tarjeta");
+  lcd->setCursor(0, 1);
+  lcd->print("desconocida");
+  disp.blank();
 }
 
 void avisar(int pedido) {
@@ -116,14 +126,17 @@ void leerTarjeta() {
   uint8_t largo = 0;
   // Espera maxima 30 ms por tarjeta (el display se apaga ese rato)
   if (nfc.readPassiveTargetID(PN532_MIFARE_ISO14443A, uid, &largo, 30)) {
-    Serial.print("Tarjeta UID:");
+    Serial.print("Tarjeta UID: {");
     for (byte i = 0; i < largo; i++) {
-      Serial.print(' ');
+      Serial.print("0x");
+      if (uid[i] < 0x10) Serial.print('0');
       Serial.print(uid[i], HEX);
+      if (i < largo - 1) Serial.print(", ");
     }
-    Serial.println();
+    Serial.println("}");
     int pedido = numeroDePedido(uid, largo);
     if (pedido > 0) avisar(pedido);
+    else avisarDesconocida();
     proximaLectura = ahora + 1500;   // evita leer la misma tarjeta dos veces
   } else {
     proximaLectura = ahora + 120;
