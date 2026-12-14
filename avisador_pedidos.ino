@@ -30,6 +30,69 @@ unsigned long proximaLectura = 0;
 bool sonando = false;
 unsigned long inicioSonido = 0;
 
+// ---------- Melodias ----------
+// Se guardan en la memoria de programa (PROGMEM) para no gastar RAM.
+// Frecuencia 0 = silencio. Duraciones en milisegundos.
+
+// 1) Marcha de El Cascanueces (Tchaikovsky)
+const int M1_NOTAS[] PROGMEM = {587,   0, 587,  0, 587,  0, 587,  0, 659,   0, 659,   0, 740,   0, 587,   0, 659};
+const int M1_DUR[] PROGMEM =   {210, 220, 100, 40, 100, 50, 100, 40, 210, 220, 210, 220, 210, 220, 210, 220, 860};
+
+// 2) Fur Elise (Beethoven)
+const int M2_NOTAS[] PROGMEM = {659, 622, 659, 622, 659, 494, 587, 523, 440};
+const int M2_DUR[] PROGMEM =   {170, 170, 170, 170, 170, 170, 170, 170, 500};
+
+// 3) Oda a la alegria (Beethoven)
+const int M3_NOTAS[] PROGMEM = {659, 659, 698, 784, 784, 698, 659, 587, 523, 523, 587, 659, 659, 587, 587};
+const int M3_DUR[] PROGMEM =   {250, 250, 250, 250, 250, 250, 250, 250, 250, 250, 250, 250, 375, 125, 500};
+
+// 4) Quinta sinfonia (Beethoven)
+const int M4_NOTAS[] PROGMEM = {784, 784, 784, 622, 0, 698, 698, 698, 587};
+const int M4_DUR[] PROGMEM =   {150, 150, 150, 700, 250, 150, 150, 150, 900};
+
+struct Melodia {
+  const int *notas;
+  const int *dur;
+  byte cant;
+};
+
+const Melodia MELODIAS[] = {
+  {M1_NOTAS, M1_DUR, sizeof(M1_NOTAS) / sizeof(int)},
+  {M2_NOTAS, M2_DUR, sizeof(M2_NOTAS) / sizeof(int)},
+  {M3_NOTAS, M3_DUR, sizeof(M3_NOTAS) / sizeof(int)},
+  {M4_NOTAS, M4_DUR, sizeof(M4_NOTAS) / sizeof(int)}
+};
+const byte CANT_MELODIAS = sizeof(MELODIAS) / sizeof(MELODIAS[0]);
+
+byte melodiaActual = 0;
+byte notaActual = 255;
+
+void actualizarBuzzer() {
+  if (!sonando) {
+    notaActual = 255;
+    return;
+  }
+  const Melodia &m = MELODIAS[melodiaActual];
+  unsigned long t = millis() - inicioSonido;
+  unsigned long acum = 0;
+  for (byte i = 0; i < m.cant; i++) {
+    int dur = pgm_read_word(&m.dur[i]);
+    acum += dur;
+    if (t < acum) {
+      if (notaActual != i) {
+        notaActual = i;
+        int nota = pgm_read_word(&m.notas[i]);
+        if (nota == 0) noTone(PIN_BUZZER);
+        else tone(PIN_BUZZER, nota, dur - 20);   // 20 ms de silencio al final
+      }
+      return;
+    }
+  }
+  noTone(PIN_BUZZER);
+  sonando = false;
+  notaActual = 255;
+}
+
 // ---------- LCD ----------
 byte buscarLCD() {
   if (hayDispositivo(0x27)) return 0x27;
@@ -77,38 +140,10 @@ void avisar(int pedido) {
   lcd->print("Numero: ");
   lcd->print(pedido);
   disp.setNumber(pedido);
+  melodiaActual = random(CANT_MELODIAS);
+  notaActual = 255;
   sonando = true;
   inicioSonido = millis();
-}
-
-// Melodia: inicio de la Marcha de El Cascanueces (Tchaikovsky)
-// Frecuencia 0 = silencio. Duraciones en milisegundos.
-const int NOTAS[] =    {587,   0, 587,  0, 587,  0, 587,  0, 659,   0, 659,   0, 740,   0, 587,   0, 659};
-const int DURACION[] = {210, 220, 100, 40, 100, 50, 100, 40, 210, 220, 210, 220, 210, 220, 210, 220, 860};
-const byte CANT_NOTAS = sizeof(NOTAS) / sizeof(NOTAS[0]);
-byte notaActual = 255;
-
-void actualizarBuzzer() {
-  if (!sonando) {
-    notaActual = 255;
-    return;
-  }
-  unsigned long t = millis() - inicioSonido;
-  unsigned long acum = 0;
-  for (byte i = 0; i < CANT_NOTAS; i++) {
-    acum += DURACION[i];
-    if (t < acum) {
-      if (notaActual != i) {
-        notaActual = i;
-        if (NOTAS[i] == 0) noTone(PIN_BUZZER);
-        else tone(PIN_BUZZER, NOTAS[i], DURACION[i]);
-      }
-      return;
-    }
-  }
-  noTone(PIN_BUZZER);
-  sonando = false;
-  notaActual = 255;
 }
 
 // ---------- NFC ----------
@@ -168,6 +203,7 @@ void revisarBoton() {
 
 void setup() {
   Serial.begin(115200);
+  randomSeed(analogRead(A3));   // A3 sin cable: ruido aleatorio
   pinMode(PIN_BOTON, INPUT_PULLUP);
   pinMode(PIN_BUZZER, OUTPUT);
   digitalWrite(PIN_BUZZER, LOW);
