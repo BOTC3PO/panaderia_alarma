@@ -15,15 +15,7 @@ Adafruit_PN532 nfc(PIN_IRQ, PIN_RESET);
 LiquidCrystal_I2C *lcd = nullptr;
 SevSeg disp;
 
-// Tarjetas conocidas: cada una tiene su numero de pedido fijo.
-// Para agregar una, acercala y copia el UID que aparece en el Monitor Serie.
-const byte TOTAL_TAGS = 4;
-const byte UIDS[TOTAL_TAGS][4] = {
-  {0xF3, 0xDF, 0x7B, 0x2A},   // pedido 1
-  {0xC3, 0x09, 0xC6, 0x0C},   // pedido 2
-  {0x00, 0x00, 0x00, 0x00},   // pedido 3 (completar)
-  {0x00, 0x00, 0x00, 0x00}    // pedido 4 (completar)
-};
+
 
 unsigned long proximaLectura = 0;
 
@@ -115,14 +107,20 @@ void mostrarEspera() {
 }
 
 // ---------- Pedidos ----------
-int numeroDePedido(byte *uid, byte largo) {
-  if (largo != 4) return 0;
-  for (byte i = 0; i < TOTAL_TAGS; i++) {
-    if (memcmp(UIDS[i], uid, 4) == 0) return i + 1;
-  }
-  return 0;   // tarjeta desconocida
-}
+// Lee el bloque 4: "PAN" + número de pedido (4 bytes). Devuelve 0 si no es una tarjeta de la app.
+int leerPedido(uint8_t *uid, uint8_t largo) {
+  if (largo != 4) return 0;                       // Mifare Classic tiene UID de 4 bytes
+  uint8_t clave[6] = {0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF};
+  if (!nfc.mifareclassic_AuthenticateBlock(uid, largo, 4, 0, clave)) return 0;
 
+  uint8_t d[16];
+  if (!nfc.mifareclassic_ReadDataBlock(4, d)) return 0;
+  if (d[0] != 'P' || d[1] != 'A' || d[2] != 'N') return 0;
+
+  long n = ((long)d[3] << 24) | ((long)d[4] << 16) | ((long)d[5] << 8) | d[6];
+  if (n < 1 || n > 9999) return 0;
+  return (int)n;
+}
 void avisarDesconocida() {
   lcd->clear();
   lcd->setCursor(0, 0);
@@ -179,7 +177,7 @@ void leerTarjeta() {
       if (i < largo - 1) Serial.print(", ");
     }
     Serial.println("}");
-    int pedido = numeroDePedido(uid, largo);
+    int pedido = leerPedido(uid, largo);
     if (pedido > 0) avisar(pedido);
     else avisarDesconocida();
     proximaLectura = ahora + 1500;   // evita leer la misma tarjeta dos veces
