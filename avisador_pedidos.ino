@@ -81,24 +81,34 @@ void avisar(int pedido) {
   inicioSonido = millis();
 }
 
-// Ding-dong de dos notas (buzzer pasivo), sin bloquear el programa
-byte pasoSonido = 0;
+// Melodia: inicio de la Marcha de El Cascanueces (Tchaikovsky)
+// Frecuencia 0 = silencio. Duraciones en milisegundos.
+const int NOTAS[] =    {587,   0, 587,  0, 587,  0, 587,  0, 659,   0, 659,   0, 740,   0, 587,   0, 659};
+const int DURACION[] = {210, 220, 100, 40, 100, 50, 100, 40, 210, 220, 210, 220, 210, 220, 210, 220, 860};
+const byte CANT_NOTAS = sizeof(NOTAS) / sizeof(NOTAS[0]);
+byte notaActual = 255;
 
 void actualizarBuzzer() {
   if (!sonando) {
-    pasoSonido = 0;
+    notaActual = 255;
     return;
   }
   unsigned long t = millis() - inicioSonido;
-
-  if (t < 300) {
-    if (pasoSonido == 0) { tone(PIN_BUZZER, 1319); pasoSonido = 1; }   // ding
-  } else if (t < 800) {
-    if (pasoSonido == 1) { tone(PIN_BUZZER, 988); pasoSonido = 2; }    // dong
-  } else {
-    noTone(PIN_BUZZER);
-    sonando = false;
+  unsigned long acum = 0;
+  for (byte i = 0; i < CANT_NOTAS; i++) {
+    acum += DURACION[i];
+    if (t < acum) {
+      if (notaActual != i) {
+        notaActual = i;
+        if (NOTAS[i] == 0) noTone(PIN_BUZZER);
+        else tone(PIN_BUZZER, NOTAS[i], DURACION[i]);
+      }
+      return;
+    }
   }
+  noTone(PIN_BUZZER);
+  sonando = false;
+  notaActual = 255;
 }
 
 // ---------- NFC ----------
