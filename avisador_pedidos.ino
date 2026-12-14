@@ -21,8 +21,6 @@ byte tags[MAX_TAGS][7];
 byte largos[MAX_TAGS];
 byte cantidad = 0;
 
-bool detectando = false;
-unsigned long inicioDeteccion = 0;
 unsigned long proximaLectura = 0;
 
 bool sonando = false;
@@ -94,35 +92,41 @@ void actualizarBuzzer() {
 }
 
 // ---------- NFC ----------
+unsigned long ultimoChequeo = 0;
+
+void iniciarNFC() {
+  nfc.begin();
+  nfc.SAMConfig();
+}
+
 void leerTarjeta() {
   unsigned long ahora = millis();
+  if (ahora < proximaLectura) return;
 
-  if (!detectando) {
-    if (ahora < proximaLectura) return;
-    nfc.startPassiveTargetIDDetection(PN532_MIFARE_ISO14443A);
-    detectando = true;
-    inicioDeteccion = ahora;
-  } else if (digitalRead(PIN_IRQ) == LOW) {
-    uint8_t uid[7];
-    uint8_t largo = 0;
-    detectando = false;
-    if (nfc.readDetectedPassiveTargetID(uid, &largo)) {
-      Serial.print("Tarjeta UID:");
-      for (byte i = 0; i < largo; i++) {
-        Serial.print(' ');
-        Serial.print(uid[i], HEX);
-      }
-      Serial.println();
-      int pedido = numeroDePedido(uid, largo);
-      if (pedido > 0) avisar(pedido);
-      proximaLectura = ahora + 1500;   // evita leer la misma tarjeta dos veces
-    } else {
-      proximaLectura = ahora + 100;    // no habia tarjeta, buscar de nuevo
+  // Cada 5 s verificamos que el lector conteste; si no, lo reiniciamos
+  if (ahora - ultimoChequeo > 5000) {
+    ultimoChequeo = ahora;
+    if (!nfc.getFirmwareVersion()) {
+      Serial.println("PN532 no responde, reiniciando");
+      iniciarNFC();
     }
-  } else if (ahora - inicioDeteccion > 2000) {
-    // Si el lector no responde, reiniciamos la deteccion
-    detectando = false;
-    proximaLectura = ahora + 50;
+  }
+
+  uint8_t uid[7];
+  uint8_t largo = 0;
+  // Espera maxima 30 ms por tarjeta (el display se apaga ese rato)
+  if (nfc.readPassiveTargetID(PN532_MIFARE_ISO14443A, uid, &largo, 30)) {
+    Serial.print("Tarjeta UID:");
+    for (byte i = 0; i < largo; i++) {
+      Serial.print(' ');
+      Serial.print(uid[i], HEX);
+    }
+    Serial.println();
+    int pedido = numeroDePedido(uid, largo);
+    if (pedido > 0) avisar(pedido);
+    proximaLectura = ahora + 1500;   // evita leer la misma tarjeta dos veces
+  } else {
+    proximaLectura = ahora + 120;
   }
 }
 
@@ -170,7 +174,7 @@ void setup() {
     while (true) {}
   }
   nfc.SAMConfig();
-  nfc.setPassiveActivationRetries(0x10);   // cada busqueda termina sola si no hay tarjeta
+  ultimoChequeo = millis();
   Serial.println("PN532 listo");
   mostrarEspera();
 }
